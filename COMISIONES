@@ -1,0 +1,266 @@
+/**
+ * Realiza todas las validaciones, concatenaciones, gestión de duplicados,
+ * y cálculos de comisiones en la hoja "BASE GENERAL".
+ */
+function procesarBaseGeneral() {
+  const nombreHoja = 'BASE GENERAL';
+  const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nombreHoja);
+  
+  if (!hoja) {
+    Logger.log('Error: La hoja "' + nombreHoja + '" no se encontró.');
+    return;
+  }
+  
+  const hojaRecaudoVisitas = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('RECAUDO VISITAS');
+  const hojaTablaResumen = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('TABLA RESUMEN');
+
+  if (!hojaRecaudoVisitas || !hojaTablaResumen) {
+    Logger.log('Error: No se encontraron las hojas "RECAUDO VISITAS" o "TABLA RESUMEN".');
+    return;
+  }
+
+  const rangoRecaudoVisitas = hojaRecaudoVisitas.getDataRange().getValues();
+  const rangoTablaResumen = hojaTablaResumen.getDataRange().getValues();
+
+  const mapaRecaudoEF = crearMapaBusqueda(rangoRecaudoVisitas, 4, 5);
+  const mapaRecaudoAB = crearMapaBusqueda(rangoRecaudoVisitas, 0, 1);
+  const mapaRecaudoIJ = crearMapaBusqueda(rangoRecaudoVisitas, 8, 9);
+  const mapaRecaudoEF_nuevo = crearMapaBusqueda(rangoRecaudoVisitas, 4, 5);
+  const mapaRecaudoAB_nuevo = crearMapaBusqueda(rangoRecaudoVisitas, 0, 1);
+
+  const tablaResumenValores = {};
+  tablaResumenValores['30 DIAS'] = hojaTablaResumen.getRange('C19').getValue();
+  tablaResumenValores['60 DIAS'] = hojaTablaResumen.getRange('C20').getValue();
+  tablaResumenValores['90 DIAS'] = hojaTablaResumen.getRange('C21').getValue();
+  tablaResumenValores['120 DIAS'] = hojaTablaResumen.getRange('C22').getValue();
+  tablaResumenValores['150 DIAS'] = hojaTablaResumen.getRange('C23').getValue();
+  tablaResumenValores['180 a 359 dias'] = hojaTablaResumen.getRange('C24').getValue();
+  tablaResumenValores['360 DIAS'] = hojaTablaResumen.getRange('C25').getValue();
+  tablaResumenValores['MAYOR 360 DIAS'] = hojaTablaResumen.getRange('C26').getValue();
+  
+  const ultimaFila = hoja.getLastRow();
+  const rangoDatos = hoja.getRange(2, 3, ultimaFila - 1, 48); 
+  const datos = rangoDatos.getValues();
+
+  const indiceColumnaC = 0;
+  const indiceColumnaD = 1;
+  const indiceColumnaE = 2;
+  const indiceColumnaI = 6;
+  const indiceColumnaM = 10;
+  const indiceColumnaK = 8;
+  const indiceColumnaN = 11;
+  const indiceColumnaQ = 14;
+  const indiceColumnaR = 15;
+  const indiceColumnaAC = 26;
+  const indiceColumnaAE = 28;
+  const indiceColumnaAF = 29;
+  const indiceColumnaAN = 37;
+  const indiceColumnaAO = 38;
+  const indiceColumnaAP = 39;
+  const indiceColumnaAQ = 40;
+  const indiceColumnaAR = 41;
+  const indiceColumnaAS = 42;
+  const indiceColumnaAT = 43;
+  const indiceColumnaAU = 44;
+  const indiceColumnaAW = 46;
+  const indiceColumnaAX = 47;
+
+  const conteoValoresC = {};
+  const mapeoDeValores = {};
+  const valoresAPintar = new Set();
+  
+  for (let i = 0; i < datos.length; i++) {
+    const fila = datos[i];
+    let valorColumnaC = fila[indiceColumnaC];
+    const valorColumnaAP = fila[indiceColumnaAP];
+    const valorColumnaR = fila[indiceColumnaR];
+    const valorColumnaE = fila[indiceColumnaE];
+    const valorColumnaK = fila[indiceColumnaK];
+    const valorColumnaN = fila[indiceColumnaN];
+    const valorColumnaAC = fila[indiceColumnaAC];
+    const valorColumnaAE = fila[indiceColumnaAE];
+    const valorColumnaAF = fila[indiceColumnaAF];
+    
+    if (typeof valorColumnaE === 'string') {
+      fila[indiceColumnaE] = valorColumnaE.replace(/'/g, '');
+    }
+    fila[indiceColumnaE] = (String(fila[indiceColumnaE]).length < 12) ? '0' + fila[indiceColumnaE] : fila[indiceColumnaE];
+    fila[indiceColumnaC] = (valorColumnaK && String(valorColumnaK).trim() !== '') ? fila[indiceColumnaE] + '-' + valorColumnaK : '';
+    fila[indiceColumnaD] = (valorColumnaN && String(valorColumnaN).trim() !== '') ? fila[indiceColumnaE] + '-' + valorColumnaN : '';
+
+    if (String(valorColumnaAC).toUpperCase() === 'EFECTIVA') {
+      if (String(valorColumnaAE).trim() === '') fila[indiceColumnaAE] = 'VIABLE';
+      if (String(valorColumnaAF).trim() === '') fila[indiceColumnaAF] = 'VIABLE';
+    } else {
+      if (String(valorColumnaAE).trim() === '') fila[indiceColumnaAE] = 'NO APLICA';
+      if (String(valorColumnaAF).trim() === '') fila[indiceColumnaAF] = 'NO APLICA';
+    }
+
+    if (fila[indiceColumnaC]) {
+      conteoValoresC[fila[indiceColumnaC]] = (conteoValoresC[fila[indiceColumnaC]] || 0) + 1;
+    }
+  }
+
+  for (let i = 0; i < datos.length; i++) {
+    const fila = datos[i];
+    const valorColumnaC = fila[indiceColumnaC];
+
+    if (conteoValoresC[valorColumnaC] > 1) {
+      valoresAPintar.add(valorColumnaC);
+    }
+    
+    if (valorColumnaC && fila[indiceColumnaAE] === 'VIABLE') {
+      if (!mapeoDeValores[valorColumnaC]) {
+        mapeoDeValores[valorColumnaC] = [];
+      }
+      mapeoDeValores[valorColumnaC].push({
+        indice: i,
+        valorQ: fila[indiceColumnaQ],
+        fecha: new Date(fila[indiceColumnaR])
+      });
+    }
+  }
+
+  for (const valorC in mapeoDeValores) {
+    const viables = mapeoDeValores[valorC];
+    if (viables.length > 1) {
+      const valoresQUnicos = [...new Set(viables.map(item => item.valorQ))];
+      if (valoresQUnicos.length === 1) {
+        viables.sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+        for (let i = 1; i < viables.length; i++) {
+          datos[viables[i].indice][indiceColumnaAE] = 'DUPLICADAS';
+        }
+      } else {
+        viables.forEach(item => {
+          datos[item.indice][indiceColumnaAE] = 'REVISAR';
+        });
+      }
+    }
+  }
+
+  const fondosAE = hoja.getRange('AE2:AE' + ultimaFila).getBackgrounds();
+  for (let i = 0; i < datos.length; i++) {
+    const fila = datos[i];
+    const valorColumnaAE = fila[indiceColumnaAE];
+    const valorColumnaAF = fila[indiceColumnaAF];
+    const valorColumnaC = fila[indiceColumnaC];
+    const valorColumnaD = fila[indiceColumnaD];
+
+    if (valorColumnaAE === 'VIABLE') {
+      const valorColumnaI = fila[indiceColumnaI];
+      fila[indiceColumnaAO] = mapaRecaudoEF[valorColumnaC] || ''; 
+      fila[indiceColumnaAP] = mapaRecaudoAB[valorColumnaC] || '';
+      fila[indiceColumnaAQ] = mapaRecaudoIJ[valorColumnaC] || '';
+
+      let textoTiempo = '';
+      if (valorColumnaI === 1) {
+        textoTiempo = "30 DIAS";
+      } else if (valorColumnaI === 2) {
+        textoTiempo = "60 DIAS";
+      } else if (valorColumnaI === 3) {
+        textoTiempo = "90 DIAS";
+      } else if (valorColumnaI === 4) {
+        textoTiempo = "120 DIAS";
+      } else if (valorColumnaI === 5) {
+        textoTiempo = "150 DIAS";
+      } else if (valorColumnaI >= 6 && valorColumnaI <= 11) {
+        textoTiempo = "180 a 359 dias";
+      } else if (valorColumnaI === 12) {
+        textoTiempo = "360 dias";
+      } else if (valorColumnaI > 12) {
+        textoTiempo = "MAYOR 360 dias";
+      }
+      fila[indiceColumnaAR] = textoTiempo;
+
+      const valorAO = fila[indiceColumnaAO];
+      const valorAR = fila[indiceColumnaAR];
+      let resultadoAS = '';
+      if (valorAR && valorAO) {
+        const factor = tablaResumenValores[valorAR.toUpperCase().trim()];
+        if (factor !== undefined) {
+          resultadoAS = valorAO * factor;
+        }
+      }
+      fila[indiceColumnaAS] = resultadoAS;
+    }
+    
+    if (valorColumnaAF === 'VIABLE') {
+        fila[indiceColumnaAT] = mapaRecaudoEF_nuevo[valorColumnaD] || '';
+        fila[indiceColumnaAU] = mapaRecaudoAB_nuevo[valorColumnaD] || '';
+
+        const valorColumnaM = fila[indiceColumnaM];
+        let textoTiempoAW = '';
+        if (valorColumnaM === 1) {
+          textoTiempoAW = "30 DIAS";
+        } else if (valorColumnaM === 2) {
+          textoTiempoAW = "60 DIAS";
+        } else if (valorColumnaM === 3) {
+          textoTiempoAW = "90 DIAS";
+        } else if (valorColumnaM === 4) {
+          textoTiempoAW = "120 DIAS";
+        } else if (valorColumnaM === 5) {
+          textoTiempoAW = "150 DIAS";
+        } else if (valorColumnaM >= 6 && valorColumnaM <= 11) {
+          textoTiempoAW = "180 a 359 dias";
+        } else if (valorColumnaM === 12) {
+          textoTiempoAW = "360 dias";
+        } else if (valorColumnaM > 12) {
+          textoTiempoAW = "MAYOR 360 dias";
+        }
+        fila[indiceColumnaAW] = textoTiempoAW;
+
+        const valorAT = fila[indiceColumnaAT];
+        const valorAW = fila[indiceColumnaAW];
+        let resultadoAX = '';
+        if (valorAW && valorAT) {
+          const factor = tablaResumenValores[valorAW.toUpperCase().trim()];
+          if (factor !== undefined) {
+            resultadoAX = valorAT * factor;
+          }
+        }
+        fila[indiceColumnaAX] = resultadoAX;
+    }
+    
+    // VALIDACIÓN DE 'PAGO ANTES DE GESTION' AHORA SE EJECUTA AL FINAL
+    let fechaAP = new Date(fila[indiceColumnaAP]);
+    let fechaR = new Date(fila[indiceColumnaR]);
+    if (fechaAP instanceof Date && !isNaN(fechaAP) && fechaR instanceof Date && !isNaN(fechaR) && fechaAP < fechaR) {
+        fila[indiceColumnaAN] = 'PAGO ANTES DE GESTION';
+        fila[indiceColumnaAO] = '';
+        fila[indiceColumnaAP] = '';
+        fila[indiceColumnaAQ] = '';
+        fila[indiceColumnaAR] = '';
+        fila[indiceColumnaAS] = '';
+        fila[indiceColumnaAT] = '';
+        fila[indiceColumnaAU] = '';
+        fila[indiceColumnaAW] = '';
+        fila[indiceColumnaAX] = '';
+    } else {
+        fila[indiceColumnaAN] = '';
+    }
+
+    if (valoresAPintar.has(valorColumnaC)) {
+      fondosAE[i][0] = '#dc7f22';
+    }
+  }
+  
+  hoja.getRange(2, 3, datos.length, datos[0].length).setValues(datos);
+  hoja.getRange('AE2:AE' + ultimaFila).setBackgrounds(fondosAE);
+
+  hoja.getRange('C2:E' + ultimaFila).setNumberFormat('@');
+  hoja.getRange('AN2:AF' + ultimaFila).setNumberFormat('@');
+
+  Logger.log('Proceso de validación, gestión de duplicados, cálculos y pintado completado con éxito.');
+}
+
+function crearMapaBusqueda(datos, colClave, colValor) {
+  const mapa = {};
+  for (let i = 1; i < datos.length; i++) {
+    const clave = datos[i][colClave];
+    const valor = datos[i][colValor];
+    if (clave) {
+      mapa[clave] = valor;
+    }
+  }
+  return mapa;
+}
